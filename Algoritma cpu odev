@@ -1,0 +1,337 @@
+// Sude Karadeniz Yazılım Mühendisliği 1.sınıf
+
+/*
+ * Algoritma ve Programlama - Grup Odevi: CPU Surec Zamanlayici Simulasyonu
+ * Sadece stdio.h kullanilir. struct ve malloc/free YOK.
+ * Veriler paralel dizilerle tutulur: gelis[], cpu[], bitis[], donus[], bekleme[]
+ * (ayni indeks = ayni surec; surec numarasi = indeks + 1)
+ *
+ * Girdi formati (klavyeden):
+ *   n zaman_dilimi
+ *   gelis_1 cpu_1
+ *   gelis_2 cpu_2
+ *   ...
+ */
+#include <stdio.h>
+
+#define MAX 20        /* en fazla surec sayisi */
+#define MAXBLOK 500   /* Gantt'taki en fazla blok sayisi */
+#define BOS -1        /* bosta blogu icin surec kodu */
+
+/* ---- Izin verilen global degiskenler: Gantt semasi ve sayaci ---- */
+int gSurec[MAXBLOK];   /* blogun sureci (surec numarasi) veya BOS */
+int gBas[MAXBLOK];     /* blogun baslangic zamani */
+int gBit[MAXBLOK];     /* blogun bitis zamani */
+int gSayi = 0;         /* Gantt'taki blok sayisi */
+int baglamSayaci = 0;  /* baglam degisimi sayisi */
+
+/* Yazan: SELEN DEMİRTAŞ
+ * Her algoritmadan once sistemi sifirlar: Gantt ve baglam degisimi sayaclari. */
+void sistemSifirla(void) {
+    gSayi = 0;
+    baglamSayaci = 0;
+}
+
+/* Yazan:SELEN DEMİRTAŞ
+ * Gantt semasina bir blok ekler. Blok bir surece aitse ve kendinden onceki
+ * son surec blogundan farkliysa baglam degisimi sayacini 1 artirir.
+ * Ilk surec ve bosta bloklari sayilmaz.
+ * Onceki son surec 'static' yerel degiskende (sonSurec) tutulur: degeri
+ * cagrilar arasinda korunur. gSayi == 0 ise sistem yeni sifirlanmistir,
+ * bu yuzden sonSurec de sifirlanir.
+ * Dizi tasmasin diye en fazla MAXBLOK blok saklanir; gSayi yine artar. */
+void gantEkle(int surec, int bas, int bit) {
+    static int sonSurec = BOS;
+
+    if (gSayi == 0) {                      /* yeni algoritma basladi */
+        sonSurec = BOS;
+    }
+
+    if (surec != BOS) {
+        if (sonSurec != BOS && sonSurec != surec) {
+            baglamSayaci++;
+        }
+        sonSurec = surec;
+    }
+
+    if (gSayi < MAXBLOK) {                 /* dizi sinirini asma */
+        gSurec[gSayi] = surec;
+        gBas[gSayi] = bas;
+        gBit[gSayi] = bit;
+    }
+    gSayi++;
+}
+
+/* Yazan:SUDE KARADENİZ
+ * Bitmemis surecler arasinda en erken gelis zamanini dondurur.
+ * (CPU bostayken saati nereye ilerletecegimizi bulmak icin) */
+int enErkenGelis(int n, int gelis[], int bitti[]) {
+    int i;
+    int en = -1;
+    for (i = 0; i < n; i++) {
+        if (!bitti[i] && (en == -1 || gelis[i] < en)) {
+            en = gelis[i];
+        }
+    }
+    return en;
+}
+
+/* Yazan:SUDE KARADENİZ
+ * FCFS: surecleri gelis zamanina gore (esitse numaraya gore) kesintisiz calistirir.
+ * bitis[] dizisi adresle gecer, fonksiyon icinde doldurulur. */
+void fcfs(int n, int gelis[], int cpu[], int bitis[]) {
+    int bitti[MAX];
+    int i, secilen, sayac;
+    int t = 0;
+
+    for (i = 0; i < n; i++) bitti[i] = 0;
+
+    for (sayac = 0; sayac < n; sayac++) {
+        secilen = -1;
+        for (i = 0; i < n; i++) {
+            /* kesin '<' kullanildigi icin esitlikte kucuk numara kalir */
+            if (!bitti[i] && (secilen == -1 || gelis[i] < gelis[secilen])) {
+                secilen = i;
+            }
+        }
+        if (gelis[secilen] > t) {            /* CPU bosta */
+            gantEkle(BOS, t, gelis[secilen]);
+            t = gelis[secilen];
+        }
+        gantEkle(secilen + 1, t, t + cpu[secilen]);
+        t += cpu[secilen];
+        bitis[secilen] = t;
+        bitti[secilen] = 1;
+    }
+}
+
+/* Yazan:SUDE KARADENİZ
+ * SJF (kesintisiz): CPU bosaldiginda gelmis ve bitmemis surecler arasindan
+ * CPU suresi en kisa olani secer. Esitlikte gelis zamani, o da esitse numara. */
+void sjf(int n, int gelis[], int cpu[], int bitis[]) {
+    int bitti[MAX];
+    int i, secilen, sayac;
+    int t = 0;
+
+    for (i = 0; i < n; i++) bitti[i] = 0;
+
+    for (sayac = 0; sayac < n; sayac++) {
+        secilen = -1;
+        for (i = 0; i < n; i++) {
+            if (bitti[i] || gelis[i] > t) continue;   /* bitmis veya gelmemis */
+            if (secilen == -1 ||
+                cpu[i] < cpu[secilen] ||
+                (cpu[i] == cpu[secilen] && gelis[i] < gelis[secilen])) {
+                secilen = i;
+            }
+        }
+        if (secilen == -1) {                 /* gelmis surec yok: CPU bosta */
+            int sonraki = enErkenGelis(n, gelis, bitti);
+            gantEkle(BOS, t, sonraki);
+            t = sonraki;
+            for (i = 0; i < n; i++) {        /* simdi secimi tekrar yap */
+                if (bitti[i] || gelis[i] > t) continue;
+                if (secilen == -1 ||
+                    cpu[i] < cpu[secilen] ||
+                    (cpu[i] == cpu[secilen] && gelis[i] < gelis[secilen])) {
+                    secilen = i;
+                }
+            }
+        }
+        gantEkle(secilen + 1, t, t + cpu[secilen]);
+        t += cpu[secilen];
+        bitis[secilen] = t;
+        bitti[secilen] = 1;
+    }
+}
+
+/* Yazan:SELEN DEMİRTAŞ
+ * Round Robin: P1..Pn sirasiyla dolasir. Sirasi gelen surec gelmis ve
+ * bitmemisse en fazla 'q' kadar calisir, degilse atlanir. Bir turda hicbir
+ * surec calismadiysa bosta kurali uygulanir ve yeni tur P1'den baslar. */
+void roundRobin(int n, int gelis[], int cpu[], int bitis[], int q) {
+    int kalan[MAX];
+    int bitti[MAX];
+    int i, calisti, sure;
+    int biten = 0;
+    int t = 0;
+
+    for (i = 0; i < n; i++) {
+        kalan[i] = cpu[i];
+        bitti[i] = 0;
+    }
+
+    while (biten < n) {
+        calisti = 0;
+        for (i = 0; i < n; i++) {
+            if (bitti[i] || gelis[i] > t) continue;
+            sure = (kalan[i] < q) ? kalan[i] : q;
+            gantEkle(i + 1, t, t + sure);
+            t += sure;
+            kalan[i] -= sure;
+            calisti = 1;
+            if (kalan[i] == 0) {
+                bitti[i] = 1;
+                bitis[i] = t;
+                biten++;
+            }
+        }
+        if (!calisti && biten < n) {         /* tur boyunca kimse calismadi */
+            int sonraki = enErkenGelis(n, gelis, bitti);
+            gantEkle(BOS, t, sonraki);
+            t = sonraki;
+        }
+    }
+}
+
+/* Yazan: SELEN DEMİRTAŞ
+ * Donus ve bekleme surelerini hesaplar.
+ * donus = bitis - gelis ; bekleme = donus - cpu.
+ * donus[] ve bekleme[] dizileri adresle gecer, cagiran tarafta degisir. */
+void sureleriHesapla(int n, int gelis[], int cpu[], int bitis[],
+                     int donus[], int bekleme[]) {
+    int i;
+    for (i = 0; i < n; i++) {
+        donus[i] = bitis[i] - gelis[i];
+        bekleme[i] = donus[i] - cpu[i];
+    }
+}
+
+/* Yazan: SUDE KARADENİZ
+ * Ortalama bekleme ve ortalama donus surelerini hesaplar.
+ * return tek deger dondurebildigi icin iki sonuc POINTER parametrelerle
+ * (ortBek, ortDon) cagiran tarafa verilir. */
+void ortalamalar(int n, int bekleme[], int donus[],
+                 double *ortBek, double *ortDon) {
+    int i;
+    int topBek = 0, topDon = 0;
+    for (i = 0; i < n; i++) {
+        topBek += bekleme[i];
+        topDon += donus[i];
+    }
+    *ortBek = (double)topBek / n;
+    *ortDon = (double)topDon / n;
+}
+
+/* Yazan: SUDE KARADENİZ 
+ * Gantt semasini yazdirir: [P1 0-5] veya [BOS 18-20], satirda en fazla 6 blok. */
+void gantYazdir(void) {
+    int i;
+    int yazilacak = gSayi;
+
+    if (yazilacak > MAXBLOK) {             /* saklanan blok sayisi MAXBLOK'u gecemez */
+        yazilacak = MAXBLOK;
+    }
+
+    printf("Gantt Semasi:\n");
+    for (i = 0; i < yazilacak; i++) {
+        if (gSurec[i] == BOS) {
+            printf("[BOS %d-%d] ", gBas[i], gBit[i]);
+        } else {
+            printf("[P%d %d-%d] ", gSurec[i], gBas[i], gBit[i]);
+        }
+        if ((i + 1) % 6 == 0 || i == yazilacak - 1) printf("\n");
+    }
+    if (gSayi > MAXBLOK) {
+        printf("(Uyari: Gantt semasinin yalnizca ilk %d blogu gosterildi.)\n", MAXBLOK);
+    }
+}
+
+/* Yazan: SELEN DEMİRTAŞ
+ * Sonuc tablosunu (surec numarasi sirasiyla) yazdirir. */
+void tabloYazdir(int n, int gelis[], int cpu[], int bitis[],
+                 int donus[], int bekleme[]) {
+    int i;
+    printf("\nSurec  Gelis  CPU  Bitis  Donus  Bekleme\n");
+    for (i = 0; i < n; i++) {
+        printf("P%-5d %5d %4d %6d %6d %8d\n",
+               i + 1, gelis[i], cpu[i], bitis[i], donus[i], bekleme[i]);
+    }
+}
+
+/* Yazan: SELEN DEMİRTAŞ
+ * Bir algoritmanin sonuclarini yazdirir (Gantt, tablo, ozet).
+ * 'static' yerel degisken: calismaNo kapsami (scope) sadece bu fonksiyondur,
+ * ancak omru (lifetime) programin sonuna kadardir; bu yuzden fonksiyon her
+ * cagrildiginda degeri korunur ve kacinci calistirma oldugunu sayar. */
+void sonuclariYazdir(const char ad[], int n, int gelis[], int cpu[], int bitis[],
+                     int donus[], int bekleme[], double ortBek, double ortDon) {
+    static int calismaNo = 0;
+    calismaNo++;
+
+    printf("\n==================================================\n");
+    printf("%d) %s\n", calismaNo, ad);
+    printf("==================================================\n");
+    gantYazdir();
+    tabloYazdir(n, gelis, cpu, bitis, donus, bekleme);
+    printf("\nOrtalama bekleme suresi: %.2f\n", ortBek);
+    printf("Ortalama donus suresi  : %.2f\n", ortDon);
+    printf("Baglam degisimi sayisi : %d\n", baglamSayaci);
+}
+
+/* Yazan: SUDE KARADENİZ
+ * Uc algoritmanin ortalama bekleme surelerini yan yana yazar ve en dusugunu
+ * belirler. Esitlikte FCFS, SJF, Round Robin sirasiyla ilk olan secilir
+ * (kesin '<' kullanildigi icin ilk bulunan kalir). */
+void karsilastir(double ort[]) {
+    int i, en = 0;
+    for (i = 1; i < 3; i++) {
+        if (ort[i] < ort[en]) en = i;
+    }
+    printf("\n==================================================\n");
+    printf("Karsilastirma (ortalama bekleme suresi)\n");
+    printf("==================================================\n");
+    printf("FCFS: %.2f   SJF: %.2f   Round Robin: %.2f\n", ort[0], ort[1], ort[2]);
+    if (en == 0)      printf("En dusuk: FCFS\n");
+    else if (en == 1) printf("En dusuk: SJF\n");
+    else              printf("En dusuk: Round Robin\n");
+}
+
+/* Yazan: SUDE KARADENİZ 
+ * Surecleri bir kez okur, ayni veriyle uc algoritmayi calistirir ve karsilastirir. */
+int main(void) {
+    int gelis[MAX], cpu[MAX], bitis[MAX], donus[MAX], bekleme[MAX];
+    double ort[3];       /* her algoritmanin ortalama bekleme suresi */
+    double ortBek, ortDon;
+    int n, q, i;
+
+    printf("Surec sayisi (1-%d) ve zaman dilimi: ", MAX);
+    if (scanf("%d %d", &n, &q) != 2 || n < 1 || n > MAX || q < 1) {
+        printf("Gecersiz giris!\n");
+        return 1;
+    }
+    for (i = 0; i < n; i++) {
+        printf("P%d icin gelis zamani ve CPU suresi: ", i + 1);
+        if (scanf("%d %d", &gelis[i], &cpu[i]) != 2 || gelis[i] < 0 || cpu[i] < 1) {
+            printf("Gecersiz giris!\n");
+            return 1;
+        }
+    }
+
+    /* 1) FCFS */
+    sistemSifirla();
+    fcfs(n, gelis, cpu, bitis);
+    sureleriHesapla(n, gelis, cpu, bitis, donus, bekleme);
+    ortalamalar(n, bekleme, donus, &ortBek, &ortDon);
+    sonuclariYazdir("FCFS", n, gelis, cpu, bitis, donus, bekleme, ortBek, ortDon);
+    ort[0] = ortBek;
+
+    /* 2) SJF */
+    sistemSifirla();
+    sjf(n, gelis, cpu, bitis);
+    sureleriHesapla(n, gelis, cpu, bitis, donus, bekleme);
+    ortalamalar(n, bekleme, donus, &ortBek, &ortDon);
+    sonuclariYazdir("SJF (kesintisiz)", n, gelis, cpu, bitis, donus, bekleme, ortBek, ortDon);
+    ort[1] = ortBek;
+
+    /* 3) Round Robin */
+    sistemSifirla();
+    roundRobin(n, gelis, cpu, bitis, q);
+    sureleriHesapla(n, gelis, cpu, bitis, donus, bekleme);
+    ortalamalar(n, bekleme, donus, &ortBek, &ortDon);
+    sonuclariYazdir("Round Robin", n, gelis, cpu, bitis, donus, bekleme, ortBek, ortDon);
+    ort[2] = ortBek;
+
+    karsilastir(ort);
+    return 0;
+}
